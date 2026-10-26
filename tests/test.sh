@@ -302,10 +302,12 @@ proxies:
 - {name: A, server: single.example, port: 443}
 proxy-groups: []
 EOF
-assert_skip single_dns_ip
+"$PROJECT_DIR/clash-entry-ip.sh" diagnose >/dev/null
+[ "$(awk -F '\t' '$1=="# status"{print $2}' "$STATE_DIR/latest-report.tsv")" = testable ]
+awk -F '\t' '$1=="10.0.0.1"&&$2=="no"{ok=1}END{exit !ok}' "$STATE_DIR/latest-report.tsv"
 
 if "$PROJECT_DIR/clash-entry-ip.sh" apply 10.0.0.1 >/dev/null 2>&1; then
-  printf '跳过报告不应允许应用\n' >&2
+  printf '单候选未通过测试时不应允许应用\n' >&2
   exit 1
 fi
 
