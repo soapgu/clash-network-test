@@ -51,8 +51,9 @@ function main(config, profileName) {
 EOF
 cat >"$APP_DIR/profiles/main.yaml" <<'EOF'
 proxies:
-- {name: 节点一, server: entry.example.test, port: 9051}
-- {name: 节点二, server: entry.example.test, port: 7001}
+  - {"name": "官网地址 - https://example.com", "server": "placeholder.example", "port": "80"}
+  - {"name": "节点一", "server": "entry.example.test", "port": "9051"}
+  - {'name': '节点二', 'server': 'entry.example.test', 'port': 7001}
 proxy-groups: []
 EOF
 
@@ -123,6 +124,7 @@ export CLASH_TEST_LAUNCHCTL_STATE="$TEST_ROOT/launchctl.state"
 value(){ awk -F '\t' -v key="$1" '$1==key{print $2;exit}' "$STATE_DIR/monitor-state.tsv"; }
 
 "$PROJECT_DIR/clash-entry-ip.sh" diagnose >/dev/null
+grep -Fxq $'# tested_ports\t7001,9051' "$STATE_DIR/latest-report.tsv"
 "$PROJECT_DIR/clash-entry-ip.sh" apply 198.51.100.20 >/dev/null
 
 CLASH_TEST_CONNECTIVITY_MODE=all "$PROJECT_DIR/clash-entry-ip.sh" switch >"$TEST_ROOT/switch-optimal.txt"
@@ -130,6 +132,7 @@ grep -q '当前 IP 198.51.100.20 已经是最优选择，无需切换' "$TEST_RO
 
 CLASH_TEST_CONNECTIVITY_MODE=all "$PROJECT_DIR/clash-entry-ip.sh" health >/dev/null
 [ "$(value status)" = healthy ];[ "$(value internet_success)" = 3 ]
+[ "$(value consecutive_failures)" = 0 ]
 grep -q '^<--noproxy>$' "$CLASH_TEST_CURL_LOG"
 grep -q '^<\*>$' "$CLASH_TEST_CURL_LOG"
 

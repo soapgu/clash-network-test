@@ -57,18 +57,45 @@ p=a.find{|x|x.is_a?(Hash)&&x["uid"]==d["current"]&&x["type"]=="remote"};abort "c
 s=a.find{|x|x.is_a?(Hash)&&x["uid"]==(p["option"]||{})["script"]&&x["type"]=="script"};abort "script missing" unless s&&s["file"]
 v=[p["uid"],p["name"].to_s,p["file"],s["file"]];abort "invalid metadata" if v.any?{|x|x.to_s=~/[\t\r\n]/};puts v.join("\t")' "$PROFILES_CONFIG"; }
 
-# 容错提取 proxies；兼容块状及 {name: ..., server: ..., port: ...}。
-extract_nodes(){ ruby --disable-gems -e '
-def c(v);v.to_s.strip.sub(/\A"/,"").sub(/"\z/,"").sub(/\A\x27/,"").sub(/\x27\z/,"");end
-def out(n,s,p);return if s.to_s.empty?||!(p.to_s =~ /\A\s*\d+\s*\z/);v=[n,s,p].map{|x|c(x).gsub(/[\t\r\n]/," ")};info=!!(v[0]=~/(官网地址|剩余流量|流量剩余|套餐时间|到期时间|订阅到期)/);puts((v+[info ? "yes":"no"]).join("\t"));end
+# 优先按 YAML 读取节点，保留对格式不规范的旧订阅的容错提取。
+extract_nodes(){
+ ruby --disable-gems -ryaml - "$1" <<'RUBY'
+def out(name, server, port)
+  fields = [name, server, port].map { |value| value.to_s.strip.gsub(/[\t\r\n]/, " ") }
+  return if fields[1].empty? || !fields[2].match?(/\A\d+\z/)
+  info = fields[0].match?(/官网地址|剩余流量|流量剩余|套餐时间|到期时间|订阅到期/)
+  puts (fields + [info ? "yes" : "no"]).join("\t")
+end
+
+begin
+  config = YAML.safe_load(File.read(ARGV[0]), aliases: true)
+rescue Psych::Exception
+  # 订阅中的其他条目可能有语法问题，尝试从文本中提取可用节点。
+else
+  proxies = config["proxies"] if config.is_a?(Hash)
+  if proxies.is_a?(Array)
+    proxies.each do |node|
+      out(node["name"], node["server"], node["port"]) if node.is_a?(Hash)
+    end
+  end
+  exit
+end
+
+def legacy_out(*fields)
+  out(*fields.map { |value| value.to_s.strip.sub(/\A["']/, "").sub(/["']\z/, "") })
+end
+
 inside=false;n=s=p=nil
 File.foreach(ARGV[0]) do|l|
  if !inside;inside=true if l=~/^proxies:\s*$/;next;end
  break if l=~/^[^\s#-][^:]*:/
- if l=~/^\s*-\s*\{(.*)\}\s*$/;b=$1;out(b[/\bname:\s*(.*?)(?=,\s*[\w-]+:)/,1],b[/\bserver:\s*([^,}]+)/,1],b[/\bport:\s*([^,}]+)/,1]);n=s=p=nil;next;end
- if l=~/^\s*-\s*name:\s*(.*)$/;out(n,s,p);n=$1;s=p=nil;next;end
+ if l=~/^\s*-\s*\{(.*)\}\s*$/;b=$1;legacy_out(b[/\bname:\s*(.*?)(?=,\s*[\w-]+:)/,1],b[/\bserver:\s*([^,}]+)/,1],b[/\bport:\s*([^,}]+)/,1]);n=s=p=nil;next;end
+ if l=~/^\s*-\s*name:\s*(.*)$/;legacy_out(n,s,p);n=$1;s=p=nil;next;end
  s=$1 if l=~/^\s+server:\s*(.*?)\s*$/;p=$1 if l=~/^\s+port:\s*(.*?)\s*$/
-end;out(n,s,p)' "$1"; }
+end
+legacy_out(n,s,p)
+RUBY
+}
 
 classify(){
  awk -F '\t' '$4!="yes"&&$2!=""&&$3~/^[0-9]+$/{print}' "$1">"$2.real"
